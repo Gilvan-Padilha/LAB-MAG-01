@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+
+{% block title %}Simulação de Equipotencial{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="controls">
+        <h2>Configurações (Equipotencial)</h2>
+        <form action="/equipotencial" method="post">
+            <h4>Carga 1</h4>
+            <label for="q1_val">Valor (C)</label>
+            <input type="text" id="q1_val" name="q1_val" value="{{ form_data.q1_val }}">
+            <span class="info">Ex: 1e-9 para 1 nC</span>
+            <label for="q1_x">Posição X (m)</label>
+            <input type="number" id="q1_x" name="q1_x" value="{{ form_data.q1_x }}" step="0.1">
+            <label for="q1_y">Posição Y (m)</label>
+            <input type="number" id="q1_y" name="q1_y" value="{{ form_data.q1_y }}" step="0.1">
+            <h4>Carga 2</h4>
+            <label for="q2_val">Valor (C)</label>
+            <input type="text" id="q2_val" name="q2_val" value="{{ form_data.q2_val }}">
+            <span class="info">Ex: -1e-9 para -1 nC</span>
+            <label for="q2_x">Posição X (m)</label>
+            <input type="number" id="q2_x" name="q2_x" value="{{ form_data.q2_x }}" step="0.1">
+            <label for="q2_y">Posição Y (m)</label>
+            <input type="number" id="q2_y" name="q2_y" value="{{ form_data.q2_y }}" step="0.1">
+            <button type="submit">Atualizar Simulação</button>
+        </form>
+    </div>
+
+    <div id="chart-container"></div>
+
+    <div class="flowchart">
+        <div class="assistant-container">
+            <video class="assistant-avatar" autoplay muted loop playsinline>
+                <source src="{{ url_for('static', filename='Personagem_Animado_Explicando_Matéria.mp4') }}" type="video/mp4">
+            </video>
+            <div class="speech-bubble">
+                <span class="bubble-name">Professor Volt</span>
+                <p id="speech-text">Olá! Eu sou o Professor Volt.</p>
+            </div>
+            <button id="audio-control">▶️ Ouvir Explicação</button>
+            <audio id="assistant-audio" loop>
+                <source src="{{ url_for('static', filename='audio_explicacao.mp3') }}" type="audio/mpeg">
+            </audio>
+        </div>
+        <h3>Como Funciona?</h3>
+        <div class="flow-step" data-speech="Primeiro, definimos o valor e a posição das cargas.">
+            <strong>1. Definir Cargas</strong><p>O usuário define o valor e a posição das cargas.</p>
+        </div>
+        <div class="flow-step" data-speech="O servidor cria duas 'malhas' invisíveis: uma para o potencial e outra para o campo.">
+            <strong>2. Criar Grade 2D</strong><p>O servidor cria grades invisíveis para os cálculos.</p>
+        </div>
+        <div class="flow-step" data-speech="Em uma grade, calculamos o Potencial Elétrico (V). É um valor escalar, como uma 'altitude' de energia.">
+            <strong>3. Calcular Potencial (V)</strong><p>Em uma grade, calcula o potencial elétrico (um valor escalar) em cada ponto.</p>
+        </div>
+        <div class="flow-step" data-speech="Na outra grade, calculamos o Campo Elétrico (E). É um vetor, com força e direção, como o vento.">
+            <strong>4. Calcular Campo Elétrico (E)</strong><p>Em outra grade, calcula o vetor do campo elétrico (força e direção) em cada ponto.</p>
+        </div>
+        <div class="flow-step" data-speech="O servidor usa Matplotlib para 'fatiar' o mapa de potencial, criando as linhas equipotenciais (contornos).">
+            <strong>5. Traçar Linhas e Vetores</strong><p>O servidor processa os dados para gerar as coordenadas das linhas equipotenciais e das setas.</p>
+        </div>
+        <div class="flow-step" data-speech="As coordenadas de todas as linhas (cinzas) e setas (verdes) são enviadas para o seu navegador.">
+            <strong>6. Enviar Dados</strong><p>As coordenadas de tudo são enviadas do servidor para o seu navegador.</p>
+        </div>
+        <div class="flow-step" data-speech="Finalmente, o D3.js desenha tudo: as cargas, as linhas de mesmo potencial e os vetores de campo. Note como são perpendiculares!">
+            <strong>7. Desenhar Simulação</strong><p>O navegador (D3.js) desenha as cargas, linhas e as setas do campo.</p>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Pega os dados JSON injetados pelo Flask
+    const data = {{ simulation_data | safe }};
+
+    // Lógica de desenho D3.js (original do seu projeto)
+    const chartContainer = document.getElementById('chart-container');
+    const margin = {top: 40, right: 40, bottom: 40, left: 40};
+    const size = Math.min(chartContainer.clientWidth, chartContainer.clientHeight, 800) - margin.left - margin.right;
+    const width = size;
+    const height = size;
+    const domainRange = 2.1;
+    const svg = d3.select("#chart-container").append("svg")
+        .attr("width", width + margin.left + margin.right)
+        .attr("height", height + margin.top + margin.bottom)
+        .append("g")
+        .attr("transform", `translate(${margin.left}, ${margin.top})`);
+    
+    // Define a ponta da seta
+    svg.append('defs').append('marker')
+        .attr('id', 'arrowhead')
+        .attr('viewBox', '0 -5 10 10')
+        .attr('refX', 8).attr('refY', 0)
+        .attr('markerWidth', 5).attr('markerHeight', 5)
+        .attr('orient', 'auto')
+        .append('path')
+        .attr('d', 'M0,-5L10,0L0,5')
+        .attr('fill', '#28a745');
+
+    const xScale = d3.scaleLinear().domain([-domainRange, domainRange]).range([0, width]);
+    const yScale = d3.scaleLinear().domain([-domainRange, domainRange]).range([height, 0]);
+    svg.append("g").attr("class", "axis").attr("transform", `translate(0, ${height / 2})`).call(d3.axisBottom(xScale).ticks(5));
+    svg.append("g").attr("class", "axis").attr("transform", `translate(${width / 2}, 0)`).call(d3.axisLeft(yScale).ticks(5));
+    
+    const lineGenerator = d3.line().x(d => xScale(d[0])).y(d => yScale(d[1]));
+    
+    // Desenha linhas equipotenciais
+    svg.selectAll(".equipotential-line").data(data.equipotentials).enter().append("path")
+        .attr("class", "equipotential-line").attr("d", lineGenerator);
+
+    // Desenha vetores de campo
+    svg.selectAll('.field-vector').data(data.field_vectors).enter().append('line')
+        .attr('class', 'field-vector')
+        .attr('x1', d => xScale(d.x)).attr('y1', d => yScale(d.y))
+        .attr('x2', d => xScale(d.x + d.dx)).attr('y2', d => yScale(d.y + d.dy))
+        .attr('marker-end', 'url(#arrowhead)');
+        
+    // Desenha cargas
+    svg.selectAll(".charge").data(data.cargas.filter(c => c.q !== 0)).enter().append("circle").attr("class", "charge")
+        .attr("cx", d => xScale(d.pos[0])).attr("cy", d => yScale(d.pos[1]))
+        .attr("r", 10).attr("fill", d => d.q > 0 ? "red" : "blue")
+        .attr("stroke", "black").attr("stroke-width", 1.5);
+
+    // Lógica do Assistente (COPIADA E ADAPTADA PARA ESTA PÁGINA)
+    const audioControlBtn = document.getElementById('audio-control');
+    const assistantAudio = document.getElementById('assistant-audio');
+    audioControlBtn.addEventListener('click', () => {
+        if (assistantAudio.paused) {
+            assistantAudio.play();
+            audioControlBtn.textContent = '⏸️ Pausar Áudio';
+            audioControlBtn.classList.add('playing');
+        } else {
+            assistantAudio.pause();
+            audioControlBtn.textContent = '▶️ Ouvir Explicação';
+            audioControlBtn.classList.remove('playing');
+        }
+    });
+    
+    const speechTextElement = document.getElementById("speech-text");
+    const flowchartSteps = document.querySelectorAll(".flow-step");
+    let currentSpeechIndex = -1;
+    let speechTimeout;
+    function showIntroSpeech() {
+        speechTextElement.innerHTML = `Olá! Eu sou o Professor Volt. Veja como a simulação funciona!`;
+        currentSpeechIndex = -1;
+    }
+    function updateSpeech(index) {
+        clearTimeout(speechTimeout);
+        flowchartSteps.forEach(step => step.classList.remove("highlight"));
+        if (index < 0 || index >= flowchartSteps.length) {
+            showIntroSpeech();
+            return;
+        }
+        const step = flowchartSteps[index];
+        step.classList.add("highlight");
+        const newSpeech = step.dataset.speech;
+        if (newSpeech) { speechTextElement.innerHTML = newSpeech; }
+        currentSpeechIndex = index;
+        speechTimeout = setTimeout(() => {
+            updateSpeech((currentSpeechIndex + 1) % flowchartSteps.length);
+        }, 7000);
+    }
+    const flowchartDiv = document.querySelector(".flowchart");
+    flowchartDiv.addEventListener("scroll", () => {
+        let activeIndex = -1;
+        flowchartSteps.forEach((step, index) => {
+            const rect = step.getBoundingClientRect();
+            const flowchartRect = flowchartDiv.getBoundingClientRect();
+            const stepCenter = rect.top + rect.height / 2;
+            const flowchartCenterTop = flowchartRect.top + flowchartRect.height * 0.2; 
+            const flowchartCenterBottom = flowchartRect.top + flowchartRect.height * 0.8; 
+            if (stepCenter > flowchartCenterTop && stepCenter < flowchartCenterBottom) {
+                activeIndex = index;
+            }
+        });
+        if (activeIndex !== -1 && activeIndex !== currentSpeechIndex) {
+            updateSpeech(activeIndex);
+        } else if (activeIndex === -1 && currentSpeechIndex !== -1) {
+             showIntroSpeech();
+        }
+    });
+    showIntroSpeech();
+    speechTimeout = setTimeout(() => updateSpeech(0), 3000);
+</script>
+{% endblock %}

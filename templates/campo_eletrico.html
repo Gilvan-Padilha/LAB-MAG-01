@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+
+{% block title %}Simulação de Campo Elétrico{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="controls">
+        <h2>Configurações (Elétrico)</h2>
+        <form action="/" method="post">
+            <h4>Carga 1</h4>
+            <label for="q1_val">Valor (C)</label>
+            <input type="text" id="q1_val" name="q1_val" value="{{ form_data.q1_val }}">
+            <span class="info">Ex: 1e-9 para 1 nC</span>
+            <label for="q1_x">Posição X (m)</label>
+            <input type="number" id="q1_x" name="q1_x" value="{{ form_data.q1_x }}" step="0.1">
+            <label for="q1_y">Posição Y (m)</label>
+            <input type="number" id="q1_y" name="q1_y" value="{{ form_data.q1_y }}" step="0.1">
+            <h4>Carga 2</h4>
+            <label for="q2_val">Valor (C)</label>
+            <input type="text" id="q2_val" name="q2_val" value="{{ form_data.q2_val }}">
+            <span class="info">Ex: -1e-9 para -1 nC</span>
+            <label for="q2_x">Posição X (m)</label>
+            <input type="number" id="q2_x" name="q2_x" value="{{ form_data.q2_x }}" step="0.1">
+            <label for="q2_y">Posição Y (m)</label>
+            <input type="number" id="q2_y" name="q2_y" value="{{ form_data.q2_y }}" step="0.1">
+            <button type="submit">Atualizar Simulação</button>
+        </form>
+    </div>
+
+    <div id="chart-container"></div>
+
+    <div class="flowchart">
+        <div class="assistant-container">
+            <video class="assistant-avatar" autoplay muted loop playsinline>
+                <source src="{{ url_for('static', filename='Personagem_Animado_Explicando_Matéria.mp4') }}" type="video/mp4">
+            </video>
+            <div class="speech-bubble">
+                <span class="bubble-name">Professor Elétron</span>
+                <p id="speech-text">Olá! Eu sou o Professor Elétron.</p>
+            </div>
+            <button id="audio-control">▶️ Ouvir Explicação</button>
+            <audio id="assistant-audio" loop>
+                <source src="{{ url_for('static', filename='audio_explicacao.mp3') }}" type="audio/mpeg">
+            </audio>
+        </div>
+        <h3>Como Funciona?</h3>
+        <div class="flow-step" data-speech="Primeiro, você me diz onde as cargas estão e qual o valor delas. Simples, não?">
+            <strong>1. Definir Cargas</strong><p>O usuário define o valor e a posição das cargas no formulário.</p>
+        </div>
+        <div class="flow-step" data-speech="Com as cargas definidas, o computador cria uma 'malha' invisível para calcular o campo.">
+            <strong>2. Criar Grade 2D</strong><p>O servidor (Python) cria uma grade invisível com milhares de pontos no espaço da simulação.</p>
+        </div>
+        <div class="flow-step" data-speech="Em cada ponto da grade, a Lei de Coulomb me ajuda a saber a força e a direção do campo elétrico.">
+            <strong>3. Calcular Vetores</strong><p>Em cada ponto da grade, o servidor calcula o vetor do campo elétrico (direção e intensidade) usando a Lei de Coulomb.</p>
+        </div>
+        <div class="flow-step" data-speech="Depois de ter os vetores, eu traço o caminho que uma carga de teste seguiria. Isso são as linhas de campo!">
+            <strong>4. Traçar Linhas (Streamlines)</strong><p>Um algoritmo 'segue' os vetores para traçar os caminhos das linhas de campo, conectando a direção do campo de ponto a ponto.</p>
+        </div>
+        <div class="flow-step" data-speech="Pronto! Os dados dessas linhas são enviados para a sua tela para serem desenhados.">
+            <strong>5. Enviar Dados</strong><p>As coordenadas de todas as linhas são enviadas do servidor para o seu navegador.</p>
+        </div>
+        <div class="flow-step" data-speech="Por fim, o navegador usa magia para desenhar tudo e fazer as linhas se moverem! Que legal, não?">
+            <strong>6. Desenhar e Animar</strong><p>O navegador (JavaScript/D3.js) desenha as linhas e aplica um efeito visual para criar a sensação de movimento.</p>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Pega os dados JSON injetados pelo Flask
+    const data = {{ simulation_data | safe }};
+
+    // Lógica de desenho D3.js (original do seu projeto)
+    const chartContainer = document.getElementById('chart-container');
+    const margin = {top: 40, right: 40, bottom: 40, left: 40};
+    const size = Math.min(chartContainer.clientWidth, chartContainer.clientHeight, 800) - margin.left - margin.right;
+    const width = size;
+    const height = size;
+    const domainRange = 2.1;
+    const svg = d3.select("#chart-container").append("svg").attr("width", width + margin.left + margin.right).attr("height", height + margin.top + margin.bottom).append("g").attr("transform", `translate(${margin.left}, ${margin.top})`);
+    const xScale = d3.scaleLinear().domain([-domainRange, domainRange]).range([0, width]);
+    const yScale = d3.scaleLinear().domain([-domainRange, domainRange]).range([height, 0]);
+    svg.append("g").attr("class", "axis").attr("transform", `translate(0, ${height / 2})`).call(d3.axisBottom(xScale).ticks(5));
+    svg.append("g").attr("class", "axis").attr("transform", `translate(${width / 2}, 0)`).call(d3.axisLeft(yScale).ticks(5));
+    
+    const lineGenerator = d3.line().x(d => xScale(d[0])).y(d => yScale(d[1]));
+    const paths = svg.selectAll(".streamline").data(data.streamlines).enter().append("path").attr("class", "streamline").attr("d", lineGenerator).attr("stroke-dasharray", "10, 5");
+    let offset = 0;
+    function animateStreamlines() {
+        offset += 0.25; 
+        paths.attr("stroke-dashoffset", offset);
+        requestAnimationFrame(animateStreamlines);
+    }
+    if (data.streamlines.length > 0) { animateStreamlines(); }
+    svg.selectAll(".charge").data(data.cargas.filter(c => c.q !== 0)).enter().append("circle").attr("class", "charge")
+        .attr("cx", d => xScale(d.pos[0])).attr("cy", d => yScale(d.pos[1]))
+        .attr("r", 12).attr("fill", d => d.q > 0 ? "red" : "blue")
+        .attr("stroke", "black").attr("stroke-width", 1.5);
+    
+    // Lógica do Assistente (original do seu projeto)
+    const audioControlBtn = document.getElementById('audio-control');
+    const assistantAudio = document.getElementById('assistant-audio');
+    audioControlBtn.addEventListener('click', () => {
+        if (assistantAudio.paused) {
+            assistantAudio.play();
+            audioControlBtn.textContent = '⏸️ Pausar Áudio';
+            audioControlBtn.classList.add('playing');
+        } else {
+            assistantAudio.pause();
+            audioControlBtn.textContent = '▶️ Ouvir Explicação';
+            audioControlBtn.classList.remove('playing');
+        }
+    });
+    
+    const speechTextElement = document.getElementById("speech-text");
+    const flowchartSteps = document.querySelectorAll(".flow-step");
+    let currentSpeechIndex = -1;
+    let speechTimeout;
+    function showIntroSpeech() {
+        speechTextElement.innerHTML = `Olá! Eu sou o Professor Elétron. Veja como a simulação funciona!`;
+        currentSpeechIndex = -1;
+    }
+    function updateSpeech(index) {
+        clearTimeout(speechTimeout);
+        flowchartSteps.forEach(step => step.classList.remove("highlight"));
+        if (index < 0 || index >= flowchartSteps.length) {
+            showIntroSpeech();
+            return;
+        }
+        const step = flowchartSteps[index];
+        step.classList.add("highlight");
+        const newSpeech = step.dataset.speech;
+        if (newSpeech) { speechTextElement.innerHTML = newSpeech; }
+        currentSpeechIndex = index;
+        speechTimeout = setTimeout(() => {
+            updateSpeech((currentSpeechIndex + 1) % flowchartSteps.length);
+        }, 7000);
+    }
+    const flowchartDiv = document.querySelector(".flowchart");
+    flowchartDiv.addEventListener("scroll", () => {
+        let activeIndex = -1;
+        flowchartSteps.forEach((step, index) => {
+            const rect = step.getBoundingClientRect();
+            const flowchartRect = flowchartDiv.getBoundingClientRect();
+            const stepCenter = rect.top + rect.height / 2;
+            const flowchartCenterTop = flowchartRect.top + flowchartRect.height * 0.2; 
+            const flowchartCenterBottom = flowchartRect.top + flowchartRect.height * 0.8; 
+            if (stepCenter > flowchartCenterTop && stepCenter < flowchartCenterBottom) {
+                activeIndex = index;
+            }
+        });
+        if (activeIndex !== -1 && activeIndex !== currentSpeechIndex) {
+            updateSpeech(activeIndex);
+        } else if (activeIndex === -1 && currentSpeechIndex !== -1) {
+             showIntroSpeech();
+        }
+    });
+    showIntroSpeech();
+    speechTimeout = setTimeout(() => updateSpeech(0), 3000);
+</script>
+{% endblock %}

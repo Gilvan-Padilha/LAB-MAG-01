@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+
+{% block title %}Simulação de Campo Magnético{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="controls">
+        <h2>Configurações (Magnético)</h2>
+        <form action="/magnetico" method="post">
+            <h4>Corrente 1</h4>
+            <label for="i1_val">Valor (A)</label>
+            <input type="text" id="i1_val" name="i1_val" value="{{ form_data.i1_val }}">
+            <span class="info">Positivo: saindo da página. Negativo: entrando.</span>
+            <label for="i1_x">Posição X (m)</label>
+            <input type="number" id="i1_x" name="i1_x" value="{{ form_data.i1_x }}" step="0.1">
+            <label for="i1_y">Posição Y (m)</label>
+            <input type="number" id="i1_y" name="i1_y" value="{{ form_data.i1_y }}" step="0.1">
+            <h4>Corrente 2</h4>
+            <label for="i2_val">Valor (A)</label>
+            <input type="text" id="i2_val" name="i2_val" value="{{ form_data.i2_val }}">
+            <span class="info">Ex: 5 para 5A, -5 para -5A.</span>
+            <label for="i2_x">Posição X (m)</label>
+            <input type="number" id="i2_x" name="i2_x" value="{{ form_data.i2_x }}" step="0.1">
+            <label for="i2_y">Posição Y (m)</label>
+            <input type="number" id="i2_y" name="i2_y" value="{{ form_data.i2_y }}" step="0.1">
+            <button type="submit">Atualizar Simulação</button>
+        </form>
+    </div>
+
+    <div id="chart-container"></div>
+
+    <div class="flowchart">
+        <div class="assistant-container">
+            <video class="assistant-avatar" autoplay muted loop playsinline>
+                <source src="{{ url_for('static', filename='Personagem_Animado_Explicando_Matéria.mp4') }}" type="video/mp4">
+            </video>
+            <div class="speech-bubble">
+                <span class="bubble-name">Professor Ampère</span>
+                <p id="speech-text">Olá! Eu sou o Professor Ampère.</p>
+            </div>
+            <button id="audio-control">▶️ Ouvir Explicação</button>
+            <audio id="assistant-audio" loop>
+                <source src="{{ url_for('static', filename='audio_explicacao.mp3') }}" type="audio/mpeg">
+            </audio>
+        </div>
+        <h3>Como Funciona?</h3>
+        <div class="flow-step" data-speech="Primeiro, você define a intensidade das correntes e suas posições no plano.">
+            <strong>1. Definir Correntes</strong><p>O usuário define o valor (em Ampères) e a posição das correntes no formulário.</p>
+        </div>
+        <div class="flow-step" data-speech="Com as correntes definidas, o computador cria uma 'malha' invisível para calcular o campo magnético.">
+            <strong>2. Criar Grade 2D</strong><p>O servidor (Python) cria uma grade invisível com milhares de pontos no espaço da simulação.</p>
+        </div>
+        <div class="flow-step" data-speech="Em cada ponto, a Lei de Biot-Savart me ajuda a calcular a direção e a força do campo magnético.">
+            <strong>3. Calcular Vetores</strong><p>Para cada ponto, o servidor calcula o vetor do campo magnético (direção e intensidade) usando a Lei de Biot-Savart.</p>
+        </div>
+        <div class="flow-step" data-speech="Depois de ter os vetores, eu traço o caminho que o polo norte de uma bússola seguiria. Essas são as linhas de campo!">
+            <strong>4. Traçar Linhas (Streamlines)</strong><p>Um algoritmo 'segue' os vetores para traçar os caminhos das linhas de campo, conectando a direção do campo de ponto a ponto.</p>
+        </div>
+        <div class="flow-step" data-speech="Pronto! As coordenadas dessas linhas são enviadas para a sua tela para serem desenhadas.">
+            <strong>5. Enviar Dados</strong><p>As coordenadas de todas as linhas são enviadas do servidor para o seu navegador.</p>
+        </div>
+        <div class="flow-step" data-speech="Por fim, o navegador usa a biblioteca D3.js para desenhar tudo e animar as linhas, mostrando o fluxo do campo!">
+            <strong>6. Desenhar e Animar</strong><p>O navegador (JavaScript/D3.js) desenha as linhas e aplica um efeito visual para criar a sensação de movimento.</p>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Pega os dados JSON injetados pelo Flask
+    const data = {{ simulation_data | safe }};
+
+    // Lógica de desenho D3.js (original do seu projeto)
+    const chartContainer = document.getElementById('chart-container');
+    const margin = {top: 40, right: 40, bottom: 40, left: 40};
+    const size = Math.min(chartContainer.clientWidth, chartContainer.clientHeight, 800) - margin.left - margin.right;
+    const width = size;
+    const height = size;
+    const domainRange = 2.1;
+    const svg = d3.select("#chart-container").append("svg").attr("width", width + margin.left + margin.right).attr("height", height + margin.top + margin.bottom).append("g").attr("transform", `translate(${margin.left}, ${margin.top})`);
+    const xScale = d3.scaleLinear().domain([-domainRange, domainRange]).range([0, width]);
+    const yScale = d3.scaleLinear().domain([-domainRange, domainRange]).range([height, 0]);
+    svg.append("g").attr("class", "axis").attr("transform", `translate(0, ${height / 2})`).call(d3.axisBottom(xScale).ticks(5));
+    svg.append("g").attr("class", "axis").attr("transform", `translate(${width / 2}, 0)`).call(d3.axisLeft(yScale).ticks(5));
+    
+    const lineGenerator = d3.line().x(d => xScale(d[0])).y(d => yScale(d[1]));
+    const paths = svg.selectAll(".streamline").data(data.streamlines).enter().append("path").attr("class", "streamline").attr("d", lineGenerator).attr("stroke-dasharray", "10, 5");
+    let offset = 0;
+    function animateStreamlines() {
+        offset += 0.25; 
+        paths.attr("stroke-dashoffset", offset);
+        requestAnimationFrame(animateStreamlines);
+    }
+    if (data.streamlines.length > 0) { animateStreamlines(); }
+    
+    const currents = svg.selectAll(".current").data(data.correntes.filter(c => c.i !== 0)).enter().append("g")
+        .attr("class", "current")
+        .attr("transform", d => `translate(${xScale(d.pos[0])}, ${yScale(d.pos[1])})`);
+    currents.append("circle").attr("r", 12).attr("fill", "white").attr("stroke", "black").attr("stroke-width", 2);
+    currents.filter(d => d.i > 0).append("circle").attr("r", 3).attr("fill", "black");
+    const cross = currents.filter(d => d.i < 0);
+    const crossSize = 7;
+    cross.append("line").attr("x1", -crossSize).attr("y1", -crossSize).attr("x2", crossSize).attr("y2", crossSize).attr("stroke", "black").attr("stroke-width", 2);
+    cross.append("line").attr("x1", -crossSize).attr("y1", crossSize).attr("x2", crossSize).attr("y2", -crossSize).attr("stroke", "black").attr("stroke-width", 2);
+
+    // Lógica do Assistente (original do seu projeto)
+    const audioControlBtn = document.getElementById('audio-control');
+    const assistantAudio = document.getElementById('assistant-audio');
+    audioControlBtn.addEventListener('click', () => {
+        if (assistantAudio.paused) {
+            assistantAudio.play();
+            audioControlBtn.textContent = '⏸️ Pausar Áudio';
+            audioControlBtn.classList.add('playing');
+        } else {
+            assistantAudio.pause();
+            audioControlBtn.textContent = '▶️ Ouvir Explicação';
+            audioControlBtn.classList.remove('playing');
+        }
+    });
+    
+    const speechTextElement = document.getElementById("speech-text");
+    const flowchartSteps = document.querySelectorAll(".flow-step");
+    let currentSpeechIndex = -1;
+    let speechTimeout;
+    function showIntroSpeech() {
+        speechTextElement.innerHTML = `Olá! Eu sou o Professor Ampère. Veja como a simulação funciona!`;
+        currentSpeechIndex = -1;
+    }
+    function updateSpeech(index) {
+        clearTimeout(speechTimeout);
+        flowchartSteps.forEach(step => step.classList.remove("highlight"));
+        if (index < 0 || index >= flowchartSteps.length) {
+            showIntroSpeech();
+            return;
+        }
+        const step = flowchartSteps[index];
+        step.classList.add("highlight");
+        const newSpeech = step.dataset.speech;
+        if (newSpeech) { speechTextElement.innerHTML = newSpeech; }
+        currentSpeechIndex = index;
+        speechTimeout = setTimeout(() => {
+            updateSpeech((currentSpeechIndex + 1) % flowchartSteps.length);
+        }, 7000);
+    }
+    const flowchartDiv = document.querySelector(".flowchart");
+    flowchartDiv.addEventListener("scroll", () => {
+        let activeIndex = -1;
+        flowchartSteps.forEach((step, index) => {
+            const rect = step.getBoundingClientRect();
+            const flowchartRect = flowchartDiv.getBoundingClientRect();
+            const stepCenter = rect.top + rect.height / 2;
+            const flowchartCenterTop = flowchartRect.top + flowchartRect.height * 0.2; 
+            const flowchartCenterBottom = flowchartRect.top + flowchartRect.height * 0.8; 
+            if (stepCenter > flowchartCenterTop && stepCenter < flowchartCenterBottom) {
+                activeIndex = index;
+            }
+        });
+        if (activeIndex !== -1 && activeIndex !== currentSpeechIndex) {
+            updateSpeech(activeIndex);
+        } else if (activeIndex === -1 && currentSpeechIndex !== -1) {
+             showIntroSpeech();
+        }
+    });
+    showIntroSpeech();
+    speechTimeout = setTimeout(() => updateSpeech(0), 3000);
+</script>
+{% endblock %}

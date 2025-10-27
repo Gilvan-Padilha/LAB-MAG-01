@@ -1,0 +1,6 @@
+Flask
+numpy
+plotly
+matplotlib
+scipy
+gunicorn
